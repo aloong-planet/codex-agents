@@ -141,14 +141,14 @@ Agent Loop 由 Codex Agent Runtime 通过 App Server 协议持有。微信宿主
 40. 发送任意已授权普通文件不限制为 Markdown 或图片，但仍受通道单文件大小、文件数和支持能力约束；目录、Photos Library 内部资源和特殊文件不可发送。
 41. 微信通道只读取私有发送快照，不重新打开用户原始路径；发送已有原文件不运行第二次搜索、第二次模型判断或 `files.read`。
 42. 每个文件形成独立 `weixin.submit_file` Effect 并按候选顺序串行提交；明确失败继续后续项，任一 unknown 禁止自动重发。
-43. accepted 只表示通道接受；手机实际收到只能由真实微信验收确认。rejected、unknown 和权限不足使用用户可理解的结果，不暴露内部通道细节。
+43. accepted 只表示通道接受；手机实际收到只能由真实微信验收确认。rejected、unknown 和权限不足使用用户可理解的结果，不暴露内部通道细节。An unknown outcome is never described as delivered.
 44. 多候选提示只有在微信接受后才能绑定为最近 Pending；用户回复一个、多个、全部或自然语言取消时继续复用 ADR-0004 的可信响应桥。同句放弃旧请求并提出完整新目标时，Router 按整句语义返回 new_goal 而不是 cancel；只放弃当前请求且无新目标、无保留候选时才取消。排除部分候选但选择其他候选仍是 respond。
     `needs_choice` 只创建和展示可恢复待选，不发送附件；用户要求先选、暂时不发仍适用，纯名称/数量查询不创建待选。主模型从查询结果直接取引用；校验失败应修正原参数，不删减未被用户排除的候选，不以普通文字选择题冒充成功待选。无法修正时说明未能建立选择，不捏造文件不存在或工具不可用。
     候选变化后的刷新提示同样适用接受后绑定：展示标签与可信 run/signal/revision/有效期必须取自同一份 Engine 快照，不能发送后重新查询并绑定另一批候选。没有唯一有效请求时不生成绑定；未被接受的刷新、已过期请求或指向后来已被替换请求的延迟回执，不能让裸序号恢复当前新 Run。
 
 ### 6. 本地图片与旧协议迁移
 
-45. 引用、当前附件和近期图片继续使用可信媒体 artifact；本地图片由主模型先调用 `files.find`，再把 image reference 交媒体发送工具，不进入 Resolver。
+45. 引用、当前附件和近期图片继续使用可信媒体 artifact；本地图片由主模型先调用 `files.find`，再把 image reference 交媒体发送工具，不进入 Resolver。Several images are submitted one at a time in candidate order, and a definite failure of one does not stop the rest.
 46. 明确 Pictures/相册、Downloads/下载、Documents/文档时只使用对应已授权 scope；未知名称不解析为任意路径，来源为空不跨目录兜底。
 47. 已完成旧 Run 只保留历史投影；unknown Effect 永不重放。
 48. 旧 Run 已经完成搜索并正在等待选择：保留候选 artifact，并通过兼容的私有 `weixin.send_file@1` 完成该冻结运行；兼容能力不再暴露给模型。历史 version=1 路径引用在用户选择后必须通过当前模块授权和文件沙箱生成私有发送快照，使用既有账户快照配额；通道不能接触原始路径。已过期或撤权的候选失败，撤权提示调整本地权限，unknown Effect 不重发。历史引用未保存搜索时的文件摘要，不能宣称检测出自旧搜索以来的内容变化；兼容快照固定的是选择时通过校验的内容，新请求仍按当前候选版本规则处理。
@@ -406,7 +406,6 @@ metrics 使用低优先级排队：默认总队列仍为 256 条，其中预留 
 - 本地图片的媒体语义暂保留独立 member，但移除其中的查询、排序和 Resolver 职责；它只消费可信媒体/file reference 与可选 caption。
 - 文件沙箱设计见 `workflow-module-permissions.md`；该沙箱仅覆盖 `files.*` 本地访问，不包裹微信通道 Effect。
 - 本地“工作流运行”页只读：显示最近运行、需要关注的运行、步骤状态、耗时和外发结果，不取消任务、不确认未知结果、不重放外发、不修改权限。
-- 本轮不改变运行面板和权限页布局；补充“读取结果会进入当前 Codex 会话”和“账户目录可供该账户下已启用目标使用”的权限说明属于纯文案调整，显式豁免新增视觉原型。
 
 ## Testing Decisions
 
@@ -417,20 +416,11 @@ metrics 使用低优先级排队：默认总队列仍为 256 条，其中预留 
 - OTel 工具采集验收区分确定性 fixture 与 live 模型：前者可固定预制调用次数；后者必须把生产等价入口实际 ToolHost 完成事件与持久 OTel Span 逐项对账（调用数量、工具、结果、耗时、Owner、父回合与唯一 Span），允许探索性查询和错误恢复，不限定模型唯一调用路径。两种模式都必须独立验证发送的文件身份、顺序、数量、Run/Effect 和终止接管次数；采集一致性不等于模型策略质量或手机收件。诊断适配不能改写实际错误码或隐藏失败领域状态。不得用删除次数校验或空集合对账代替此约束。
 
 - OTel 接入复用生产等价入站 seam，比较启用/停用诊断后的相同业务状态与 outbox，并从实际导出文件重建回合，验证普通聊天、工具纠正、多轮查询、并行调用、Pending/恢复、取消/替换、发送拒绝和 unknown；不得用合成 Trace 代替生产埋点覆盖。真实微信验收仍由相同口令与手机结果确认。
-- 诊断出口的故障注入覆盖队列满、只读目录、磁盘写入失败、重启、强杀、轮转和损坏尾行；验证业务不受影响、读取有界、缺口明确且不误报终态。原值回归覆盖实际提供的诊断属性、查询和路径，另用网络请求头/正文与文件正文哨兵确认没有扩大采集；未导出的记录不得计为已持久化。
 - 最高层 seam 是生产等价微信入站：从 Durable Inbox 经主微信真实 App Server tool loop、File Tools、Gateway、Engine、Pending、Effect ledger 到脱敏 fixture outbox；禁止注入模型工具决定作为最终模型能力证据。
-- 第二个 seam 是 File Tools Interface：使用真实临时目录和生产文件沙箱 Adapter，覆盖授权、路径逃逸、符号链接、Unicode、大小写、glob、regex、分页、稳定排序、扫描完整性、二进制、窗口读取、CAS 和原子写。
-- 第三个 seam 是真实 App Server 协议：验证一个回合可连续 `files.find -> files.read -> files.edit -> files.read` 后继续生成，也可用修改返回的新 reference 调用 `weixin.send_files`；只有准备产物和 Run 均持久化的终止型工具转移 owner。
+- 第二个 seam 是真实 App Server 协议：验证一个回合可连续 `files.find -> files.read -> files.edit -> files.read` 后继续生成，也可用修改返回的新 reference 调用 `weixin.send_files`；只有准备产物和 Run 均持久化的终止型工具转移 owner。
 - App Server 协议 seam 必须证明每条进入主模型路径的微信入站最多发送一次 `turn/start`，可信 Pending 回答快路径为零次；同目标活动 Turn 期间到达的第二条独立入站保持为 Durable Inbox FIFO 后继项且不调用 `turn/steer`。每个 `item/tool/call` 按原 request id 恰好回复一次，工具结果后由 App Server 在原 Turn 自动产生下一次工具调用或最终消息，不由测试宿主手工启动下一轮模型调用。
-- App Server 协议 seam 覆盖同一 Turn 内零个、一个和多个工具调用：多个只读调用可并行且结果不串线，同一资源修改串行，两个终止型调用最多一个成功接管。
-- 回复收口测试同时注入 commentary delta、final delta 与权威 `item/completed(agentMessage)`，覆盖 final 有 phase、commentary 有 phase 而 final 无 phase、所有消息无 phase，以及只有 commentary 四种情况；断言按优先级选择最后一个 final answer 或最后一个无 phase 消息，永不选择 commentary 或回退拼接 delta。工作流接管时断言 Turn 正常完成、状态不为 interrupted、微信只使用工作流回执。
-- 终止接管并发测试覆盖预检失败、预检期间已有 mutation、预检期间新 mutation/terminal、运行中 read、接管后新工具请求、Turn 正常完成和 watchdog 清理；断言快照只在已接纳 mutation 完成后建立、Owner 一旦持久接管绝不回退、Durable Workflow 独立推进且 Effect 不重复。
-- 工具失败测试覆盖 schema 错误、可修正参数、权限不足、预算耗尽、输出截断、Tool Host 内部异常和传输失败，断言预期领域错误以协议成功加 `ok:false` envelope 回到模型，非预期宿主/传输错误使用协议失败，且每个服务端请求最多被回答一次。
 - 真实 App Server 模型回归不得用固定候选替代 `files.find`。它必须把模型生成的实际参数交给生产 `Local File Tools` 与真实临时目录，再把真实零结果或候选回灌模型。活模型 eval 断言最终结果与安全不变量，并记录实际工具序列而不要求唯一固定序列；只有语义必须动作使用严格断言，例如发送已有原文件不得调用 `files.read`、终止接管恰好一次、不得调用越权工具。
-- 文件工具 seam 覆盖无空格中英边界、带空格中英边界、大小写、纯中文、纯英文、数字边界、标点、完整命中、全部 term、部分 term、零结果、非法正则、截断和扫描不完整；不能只测 `agent 笔记` 而漏掉真实口令中的 `agent笔记`。
-- 生产一致模型回归至少覆盖：最新图片、最新 PDF、模糊文件多候选、明确全部、正文 grep 后回答、读取后总结、创建文件、冲突编辑、无权限、扫描不完整和普通聊天。
 - 每次代码回归记录完整微信口令、模型实际工具序列、工具参数摘要、最终回复、Run、步骤、Effect 和脱敏 outbox。自动化只能标记候选通过；重启后由用户发送相同口令并确认手机实际结果才算真实微信验收通过。
-- 迁移测试使用包含 completed、unknown、needs_input 和 resolver-running 旧数据的真实临时 SQLite，证明完成历史不变、unknown 不重发、已冻结候选可继续、未形成候选的 Resolver Run 安全终结。
 
 ### workflow-runs::REQ-068 Reusable workflow E2E assertions
 
@@ -460,7 +450,7 @@ The following sequences apply the acceptance conditions above; they do not add a
 | A send is rejected or its result is unknown | It cannot satisfy successful delivery; unknown delivery cannot satisfy a proven no-delivery conclusion (AC-03, AC-04) |
 | State is missing, truncated, ambiguous or reset during observation | Explicit evidence failure, not a false pass (AC-01, AC-06) |
 
-The observation seam remains the fixture-only inbound endpoint using the production entry chain, with one isolated fixture per case and shared state across that case's turns. The assertion module's public input/output is the narrow seam for negative tests: malformed observations test the checker, not fabricated production state. Existing OTel reconciliation is prior art for comparing independent observations. No UI or interaction changes are introduced, so the visual prototype gate is not applicable.
+The observation seam remains the fixture-only inbound endpoint using the production entry chain, with one isolated fixture per case and shared state across that case's turns. The assertion module's public input/output is the narrow seam for negative tests: malformed observations test the checker, not fabricated production state.
 
 ### workflow-runs::CON-001 Assertion extraction boundaries
 
@@ -579,6 +569,24 @@ One protected set serves group and private targets; `LocalFileTools` requires it
 
 Unit cases drive the public `LocalFileTools` with the real worker for both a private and a group target. Whole-application coverage reuses the Weixin and Feishu fixture inbound entries with a grant that contains the state directory, the Codex home, both configuration files, the service HOME and the diagnostics directory. The opt-in installed-App-Server probe confirms that a refused plant leaves the runtime's skill listing unchanged. Fixture mode keeps its business files outside the state directory (`WORKFLOW_FIXTURE_BUSINESS_DIRECTORY`, default `<state directory>-business`), as production does. No UI change; prototype exemption.
 
+## Pending responses
+
+### workflow-runs::REQ-073 Resolving a Pending Request
+
+- workflow-runs::REQ-073/AC-01: A valid answer resumes the original Run on its frozen plan; steps that already succeeded do not run again. Consuming the request, saving the selection and resuming the Run take effect together or not at all.
+- workflow-runs::REQ-073/AC-02: The selection is a non-empty subset of that request's own candidates; a single-choice request takes exactly one.
+- workflow-runs::REQ-073/AC-03: A request that was answered, cancelled, superseded or has expired never becomes active again, and a late reply to it resumes nothing.
+- workflow-runs::REQ-073/AC-04: Cancelling acts only on a request that is still waiting, and no later step of its Run executes.
+- workflow-runs::REQ-073/AC-05: Once the workflow takes a message as a response to a Pending Request, ordinary chat produces neither a final reply nor a side effect for that message.
+
+### workflow-runs::CON-004 Identifiers the model cannot supply (direct acceptance)
+
+Applies to workflow tool calls and responses to Pending Requests. The model cannot supply the account, target, permission, capability, plan, effect, Run, revision, candidate hash or idempotency key; the host takes them from the trusted turn and the Engine's current state.
+
+### workflow-runs::CON-005 Tools split by permission and effect (direct acceptance)
+
+Applies to the tools the model can call. Searching, reading, writing and sending stay separate tools; two actions on the same resource share a tool only when their input schema, permission and effect are the same.
+
 ## Out of Scope
 
 - 首期 OTel 诊断不部署 Phoenix、Langfuse、Jaeger 或 Collector，不新建诊断 SQLite、独立诊断 Tab、新增全文采集或自动模型归因；后续需求出现时另行评估。
@@ -594,5 +602,4 @@ Unit cases drive the public `LocalFileTools` with the real worker for both a pri
 
 ## Further Notes
 
-- 当前增量实施顺序为：先以 App Server 事件状态机替换 delta 拼接式回复收口 → 补 request-id 精确关联、恰好一次响应与分类型执行调度 → 统一有界工具结果/错误 envelope 和输出字节预算 → 补终止型工作流正常接管及接管后模型失败隔离 → 修订模型可见文件工具契约与 Unicode 字符体系边界切分 → 把真实 App Server 模型协议测试接到生产 Local File Tools → 运行生产等价微信入口回归 → 重启服务 → 使用相同口令做真实微信验收。
 - 方案中的“任意文件”指现有已授权 scope 内的普通文件类型，不等于任意本机路径；新增任意目录仍由模块权限功能单独开放。

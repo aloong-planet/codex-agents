@@ -6,7 +6,7 @@ This repository uses one `docs/CONTEXT.md` across its workspace packages.
 
 | Location | Purpose |
 | --- | --- |
-| `docs/CONTEXT.md` | Domain terminology and invariants |
+| `docs/CONTEXT.md` | Domain terminology |
 | `docs/adr/` | Architectural decisions and their rationale |
 | `docs/specs/<slug>.md` | Agreed requirements, current user-visible behavior, boundaries, and exclusions |
 | `docs/prototypes/` | Approved interface and interaction references |
