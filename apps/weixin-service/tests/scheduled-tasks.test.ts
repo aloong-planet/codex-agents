@@ -511,7 +511,7 @@ describe("durable scheduled reminders", () => {
     const text = "明天下午三点提醒我给花浇水。明天晚上还要跑步。";
     const { service, dir } = setup(undefined, undefined, text);
     await call(service, "create", reminder);
-    const memory = new AccountMemoryStore(path.join(dir, "memory"));
+    const memory = new AccountMemoryStore(path.join(dir, "memory"), () => Date.parse("2026-10-13T02:00:00Z"));
     const tools = new AccountMemoryToolHost(memory, undefined, service);
     const binding = { accountId: "fixture-bot", jobId: "job-1", batchId: "batch-1", evidenceEntryIds: ["entry-1"],
       evidenceTexts: { "entry-1": text }, evidenceLocalDates: { "entry-1": "2026-10-13" },
