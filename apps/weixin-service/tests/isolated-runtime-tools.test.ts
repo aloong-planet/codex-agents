@@ -202,8 +202,9 @@ describe.skipIf(!runsInstalledAppServer)("tool surface of isolated runtimes on t
       const threadId = await conversation.startOrResume(undefined, placed.runtime.cwd);
       const from = model.requests.length;
       const { followUp, requestCount } = await hiddenCallTurn(conversation, threadId, outside);
+      // `request_user_input` is not expected here: a Codex version may leave it out even with its setting on.
       expect(toolSurface(model.modelRequestsSince(from)[0]!).additional.flat())
-        .toEqual(expect.arrayContaining(["functions.exec", "functions.wait", "functions.request_user_input", "collaboration.spawn_agent"]));
+        .toEqual(expect.arrayContaining(["functions.exec", "functions.wait", "collaboration.spawn_agent"]));
       const answered = outputs(followUp);
       expect(answered["hidden-exec"]).not.toMatch(refused);
       if (!writable) expect(answered["hidden-exec"]).toContain("patch rejected");
