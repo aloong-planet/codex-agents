@@ -417,7 +417,6 @@ metrics 使用低优先级排队：默认总队列仍为 256 条，其中预留 
 
 - OTel 接入复用生产等价入站 seam，比较启用/停用诊断后的相同业务状态与 outbox，并从实际导出文件重建回合，验证普通聊天、工具纠正、多轮查询、并行调用、Pending/恢复、取消/替换、发送拒绝和 unknown；不得用合成 Trace 代替生产埋点覆盖。真实微信验收仍由相同口令与手机结果确认。
 - 最高层 seam 是生产等价微信入站：从 Durable Inbox 经主微信真实 App Server tool loop、File Tools、Gateway、Engine、Pending、Effect ledger 到脱敏 fixture outbox；禁止注入模型工具决定作为最终模型能力证据。
-- 第二个 seam 是真实 App Server 协议：验证一个回合可连续 `files.find -> files.read -> files.edit -> files.read` 后继续生成，也可用修改返回的新 reference 调用 `weixin.send_files`；只有准备产物和 Run 均持久化的终止型工具转移 owner。
 - App Server 协议 seam 必须证明每条进入主模型路径的微信入站最多发送一次 `turn/start`，可信 Pending 回答快路径为零次；同目标活动 Turn 期间到达的第二条独立入站保持为 Durable Inbox FIFO 后继项且不调用 `turn/steer`。每个 `item/tool/call` 按原 request id 恰好回复一次，工具结果后由 App Server 在原 Turn 自动产生下一次工具调用或最终消息，不由测试宿主手工启动下一轮模型调用。
 - 真实 App Server 模型回归不得用固定候选替代 `files.find`。它必须把模型生成的实际参数交给生产 `Local File Tools` 与真实临时目录，再把真实零结果或候选回灌模型。活模型 eval 断言最终结果与安全不变量，并记录实际工具序列而不要求唯一固定序列；只有语义必须动作使用严格断言，例如发送已有原文件不得调用 `files.read`、终止接管恰好一次、不得调用越权工具。
 - 每次代码回归记录完整微信口令、模型实际工具序列、工具参数摘要、最终回复、Run、步骤、Effect 和脱敏 outbox。自动化只能标记候选通过；重启后由用户发送相同口令并确认手机实际结果才算真实微信验收通过。
@@ -449,8 +448,6 @@ The following sequences apply the acceptance conditions above; they do not add a
 | A user edits a local file without requesting delivery | No outbound delivery; separate assertions still verify the legitimate edit (AC-04) |
 | A send is rejected or its result is unknown | It cannot satisfy successful delivery; unknown delivery cannot satisfy a proven no-delivery conclusion (AC-03, AC-04) |
 | State is missing, truncated, ambiguous or reset during observation | Explicit evidence failure, not a false pass (AC-01, AC-06) |
-
-The observation seam remains the fixture-only inbound endpoint using the production entry chain, with one isolated fixture per case and shared state across that case's turns. The assertion module's public input/output is the narrow seam for negative tests: malformed observations test the checker, not fabricated production state.
 
 ### workflow-runs::CON-001 Assertion extraction boundaries
 
